@@ -39,6 +39,22 @@ app.post("/api/audit", async (req, res) => {
 
     console.log(`[API] Received request for: ${url}`);
 
+    // Stream mode (new widget sends stream:true): one JSON line per real step, then the result line.
+    // Old widgets omit it and get the plain single JSON answer below.
+    if (req.body.stream) {
+      res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders();
+      const send = (obj) => res.write(JSON.stringify(obj) + "\n");
+      const result = await auditSite(url, (step) => send({ step })).catch((err) => {
+        console.error("[AUDIT] auditSite() error:", err.message);
+        return null;
+      });
+      send(result ? { ok: true, result } : { ok: false, error: "Audit process failed (no result returned). Check server logs." });
+      return res.end();
+    }
+
     // Run the SEO audit using the auditSite function, which is assumed to be imported from 'audit/utils.js'
     const result = await auditSite(url).catch(err => {
       console.error("[AUDIT] auditSite() error:", err.message);

@@ -5,6 +5,17 @@ import Report from "./Report.jsx";
 // Dev uses the local API through the Vite proxy; a build uses the Render backend.
 const API_BASE = import.meta.env.DEV ? "" : "https://seoback-g4ci.onrender.com";
 
+// Server steps in the order auditSite runs them, with the slice of the bar each one owns.
+const STEPS = {
+  fetch: { from: 2, to: 10, label: "Fetching your page…" },
+  checks: { from: 10, to: 40, label: "Checking on-page SEO, technical SEO, social profiles, local SEO…" },
+  speed: { from: 40, to: 74, label: "Measuring page speed with Google PageSpeed…" },
+  screens: { from: 74, to: 92, label: "Capturing desktop and mobile screenshots…" },
+  score: { from: 92, to: 97, label: "Scoring your results…" },
+};
+const CHECKS = ["onpage", "tech", "social", "local"];
+const CHECK_NAMES = { onpage: "on-page SEO", tech: "technical SEO", social: "social profiles", local: "local SEO" };
+
 function showFormError(msg) {
   const box = document.getElementById("errorMsg"); // lives in the WordPress form, outside React
   if (box) {
@@ -18,6 +29,7 @@ export default function App() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [progress, setProgress] = useState(0);
+  const [stepLabel, setStepLabel] = useState("");
   const running = useRef(false);
   const [pdfBusy, setPdfBusy] = useState(false);
 
@@ -76,25 +88,71 @@ export default function App() {
     }
     showFormError("");
 
-    // Fake progress: fast to 50, slower to 80, crawl to 95, then 100 when the API answers.
+    // One smooth flow, never a jump: the bar always moves, and its speed grows with progress
+    // (slow start, faster middle, fastest when the result arrives). The server's real steps only set
+    // how far it may run (cap); near the cap it slows down but keeps moving. No steps (older server,
+    // or joining an audit already running) -> a time-based cap keeps it going.
+    const start = Date.now();
+    let p = 0, cap = STEPS.fetch.to;
+    const pending = new Set(CHECKS);
+    setStepLabel(STEPS.fetch.label);
     const timer = setInterval(() => {
-      setProgress((p) => {
-        if (p >= 95) return 95;
-        const step = p < 50 ? Math.random() * 0.4 + 0.1 : p < 80 ? Math.random() * 0.2 + 0.05 : Math.random() * 0.05 + 0.01;
-        return Math.min(p + step, 95);
-      });
-    }, 500);
+      const limit = Math.max(cap, Math.min(90, (Date.now() - start) / 1000 * 1.2));
+      // % per 100 ms: grows with progress (slow -> fast), plus a smooth catch-up when the server is well ahead.
+      let v = 0.04 + p * 0.003 + Math.max(0, limit - p - 8) * 0.012;
+      const room = limit - p;
+      if (room < 8) v = Math.max(v * Math.max(0, room / 8), 0.05); // ease near the cap, never below 0.5%/s
+      // Tuned against real step timings (local, live, fast site): no stalls, finish run under ~0.8 s.
+      p = Math.min(p + v, 97);
+      setProgress(p);
+    }, 100);
+    const onStep = (step) => {
+      if (STEPS[step]) {
+        cap = STEPS[step].to;
+        setStepLabel(STEPS[step].label);
+      } else if (pending.delete(step)) {
+        cap = Math.min(STEPS.checks.to, cap + 6); // one of the four parallel checks finished
+        setStepLabel(pending.size ? `Checking ${[...pending].map((c) => CHECK_NAMES[c]).join(", ")}…` : "All checks done…");
+      }
+    };
+    // Result is in: run to 100% with growing steps (fastest at the close), then show the report.
+    const finish = () => new Promise((resolve) => {
+      clearInterval(timer);
+      let step = 0.8;
+      const fin = setInterval(() => {
+        step *= 1.12;
+        p = Math.min(100, p + step);
+        setProgress(p);
+        if (p >= 100) { clearInterval(fin); setTimeout(resolve, 150); }
+      }, 40);
+    });
 
     try {
       const r = await fetch(`${API_BASE}/api/audit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, stream: true }),
       });
-      const j = await r.json();
-      if (!r.ok || !j.ok) throw new Error(j.error || "Audit failed");
-      clearInterval(timer);
-      setProgress(100);
+      // Reads newline-delimited JSON: {step} lines, then the {ok, result} line. A plain JSON answer is one line too.
+      let j = null, buf = "";
+      const reader = r.body.getReader(), dec = new TextDecoder();
+      const handle = (line) => {
+        if (!line.trim()) return;
+        const msg = JSON.parse(line);
+        if (msg.step) onStep(msg.step); else j = msg;
+      };
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop();
+        lines.forEach(handle);
+      }
+      handle(buf);
+      if (!r.ok || !j?.ok) throw new Error(j?.error || "Audit failed");
+      setStepLabel("Done!");
+      await finish();
       const bg = document.querySelector(".elementor-element-b35b410"); // Elementor section behind the tool
       if (bg) bg.style.backgroundImage = "none";
       if (typeof window.adjustAuditBackground === "function") window.adjustAuditBackground();
@@ -113,6 +171,7 @@ export default function App() {
   return (
     <div className="container">
       {loading && (
+        <>
         <div className="loading-container" style={{ marginTop: "6px" }}>
           <span>{Math.round(progress)}% Complete</span>
           <div
@@ -133,6 +192,8 @@ export default function App() {
             }}
           />
         </div>
+        {stepLabel && <div className="progress-step" aria-live="polite">{stepLabel}</div>}
+        </>
       )}
 
       {err && (

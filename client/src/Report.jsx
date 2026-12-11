@@ -1523,12 +1523,12 @@ export default function Report({ data, actions }) {
               {pe.renderBlocking.scripts
                 ? `${pe.renderBlocking.scripts} script(s) in the page head load without defer or async and delay the first paint.`
                 : pe.renderBlocking.excluded?.length
-                  ? "Only scripts that usually have to load first block rendering in the page head, so this does not lower your score."
+                  ? "The only blocking scripts in the page head are ones that normally load first by design."
                   : "No scripts in the page head block rendering."}
               {" "}{pe.renderBlocking.stylesheets} stylesheet file(s).
             </p>
             {pe.renderBlocking.excluded?.length > 0 && (
-              <p className="note">Not counted in the score: {pe.renderBlocking.excluded.join(", ")}. Defer them only if your theme and plugins still work afterwards.</p>
+              <p className="note">Loads early by design: {pe.renderBlocking.excluded.join(", ")}. Defer only after confirming your theme and plugins still work.</p>
             )}
             <p className="note">Blocking scripts keep the page blank until they finish downloading.</p>
             <Fix show={pe.renderBlocking.scripts > 0}>Add defer (or async) to scripts in the head, or move them to the end of the page.</Fix>

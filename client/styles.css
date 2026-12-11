@@ -1451,6 +1451,14 @@
   }
 }
 
+/* Live step under the progress bar ("Measuring page speed…"). */
+#seo-audit-root .progress-step {
+  margin:8px 0 0;
+  font-size:14px;
+  color:#4B5563;
+  text-align:center
+}
+
 /* ===== Audit Results card: full width like the cards below it ===== */
 #seo-audit-root .audit-summary-container {
   max-width:none;

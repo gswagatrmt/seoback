@@ -33,8 +33,10 @@ async function detectSiteComplexity(url) {
     const browser = await getBrowser();
     page = await browser.newPage();
 
-    // Set minimal viewport for quick analysis
-    await page.setViewport({ width: 800, height: 600 });
+    // Desktop size + normal UA: if the site turns out heavy, this same page gives the desktop screenshot
+    // (no second page load, so no extra memory), instead of PSI's blurry 500px thumbnail.
+    await page.setViewport({ width: 1366, height: 768, deviceScaleFactor: 1 });
+    await page.setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36");
 
     // Track resources and timing
     let resourceCount = 0;
@@ -73,9 +75,11 @@ async function detectSiteComplexity(url) {
       // Check for heavy frameworks/scripts
       const heavyFrameworks = await page.evaluate(() => {
         const scripts = Array.from(document.querySelectorAll('script[src]'));
-        const hasReact = scripts.some(s => s.src.includes('react'));
-        const hasVue = scripts.some(s => s.src.includes('vue'));
-        const hasAngular = scripts.some(s => s.src.includes('angular'));
+        // Match framework bundle file names only: a folder such as /wp-content/react/ is not a React app.
+        const file = (s) => s.src.split(/[?#]/)[0].split('/').pop().toLowerCase();
+        const hasReact = scripts.some(s => /^react(-dom)?([.-][\w.-]*)?\.js$/.test(file(s)));
+        const hasVue = scripts.some(s => /^vue([.-][\w.-]*)?\.js$/.test(file(s)));
+        const hasAngular = scripts.some(s => /^angular([.-][\w.-]*)?\.js$/.test(file(s)) || /^zone([.-][\w.-]*)?\.js$/.test(file(s)));
         const hasJQuery = scripts.some(s => s.src.includes('jquery'));
 
         return { hasReact, hasVue, hasAngular, hasJQuery };
@@ -84,6 +88,16 @@ async function detectSiteComplexity(url) {
       if (heavyFrameworks.hasReact || heavyFrameworks.hasVue || heavyFrameworks.hasAngular) {
         complexity.isHeavy = true;
         complexity.reasons.push('heavy framework detected');
+      }
+
+      if (complexity.isHeavy) {
+        try {
+          await page.waitForNetworkIdle({ idleTime: 500, timeout: 6000 }).catch(() => {}); // let images paint
+          const shot = await page.screenshot({ encoding: "base64", type: "jpeg", quality: 75, timeout: 15000 });
+          if (shot.length > 5000) complexity.screenshot = `data:image/jpeg;base64,${shot}`; // smaller = blank
+        } catch (shotErr) {
+          console.warn(`[COMPLEXITY] Screenshot from analysis page failed: ${shotErr.message}`);
+        }
       }
 
     } catch (timeoutErr) {
@@ -178,8 +192,12 @@ async function captureScreens(url, psiData) {
     console.log(`[SCREENSHOT] 🚨 Heavy site detected - using PSI desktop screenshot to save memory`);
     console.log(`[SCREENSHOT] Heavy site indicators: ${siteComplexity.reasons.join(', ')}`);
 
-    // Use PSI desktop screenshot directly for heavy sites (memory-safe)
-    if (psiData?.desktop?.screenshot) {
+    // Heavy site: use the screenshot taken during the complexity check (same page, sharp 1366x768),
+    // then PSI's small thumbnail as the last resort.
+    if (siteComplexity.screenshot) {
+      shots.desktop = siteComplexity.screenshot;
+      console.log(`[SCREENSHOT] ✓ Desktop screenshot from the analysis page (no extra page load)`);
+    } else if (psiData?.desktop?.screenshot) {
       shots.desktop = psiData.desktop.screenshot;
       console.log(`[SCREENSHOT] ✓ PSI desktop fallback applied successfully (memory-safe)`);
     } else {
@@ -424,11 +442,12 @@ async function captureDeviceView(browser, url, isMobile) {
     }
 
     console.log(`[SCREENSHOT] Taking ${isMobile ? "mobile" : "desktop"} screenshot`);
+    // JPEG q80: looks the same as PNG at preview size, a fraction of the bytes and memory (Render has 512 MB).
+    const shotType = { type: "jpeg", quality: 80 };
     const image = await page.screenshot({
       encoding: "base64",
       fullPage: false, // Capture only the viewport area
-      type: 'png', // PNG for lossless quality (no quality parameter needed)
-      // Note: PNG is lossless, quality parameter not supported
+      ...shotType,
       timeout: 60000, // Increased timeout for heavy sites
     });
 
@@ -451,13 +470,13 @@ async function captureDeviceView(browser, url, isMobile) {
         const retryImage = await page.screenshot({
           encoding: "base64",
           fullPage: false,
-          type: 'png',
+          ...shotType,
           timeout: 20000,
         });
 
         if (retryImage.length > imageSize * 1.5) { // Significant improvement
           console.log(`[SCREENSHOT] Recapture successful (${retryImage.length} bytes vs ${imageSize})`);
-          return `data:image/png;base64,${retryImage}`;
+          return `data:image/jpeg;base64,${retryImage}`;
         } else {
           console.warn(`[SCREENSHOT] Recapture didn't improve quality, using original`);
         }
@@ -468,7 +487,7 @@ async function captureDeviceView(browser, url, isMobile) {
       console.log(`[SCREENSHOT] Screenshot size looks good (${imageSize} bytes)`);
     }
 
-    return `data:image/png;base64,${image}`;
+    return `data:image/jpeg;base64,${image}`;
 
   } catch (err) {
     console.error(`[SCREENSHOT] Capture failed for ${isMobile ? "mobile" : "desktop"} view:`, err.message);
@@ -485,7 +504,8 @@ async function captureDeviceView(browser, url, isMobile) {
 }
 
 // ------------------ Main Audit ------------------
-export async function auditSite(url) {
+// onStep(name) reports real progress for the live progress bar (see /api/audit stream mode).
+export async function auditSite(url, onStep = () => {}) {
   // Check if the URL is already being processed
   if (inProgress.has(url)) {
     console.log(`[AUDIT] Returning ongoing audit result for: ${url}`);
@@ -501,21 +521,27 @@ export async function auditSite(url) {
   // Use a promise to store the audit result
   const auditPromise = (async () => {
     try {
+      onStep("fetch");
       const base = await fetchPage(url);
 
-      // Run lightweight modules first (fast & parallel)
+      // Run lightweight modules first (fast & parallel); each reports when it finishes.
+      onStep("checks");
+      const done = (name) => (r) => { onStep(name); return r; };
       const [on, soc, loc, tec] = await Promise.all([
-        onpage(base),
-        social(base),
-        localSeo(base),
-        tech(base),
+        onpage(base).then(done("onpage")),
+        social(base).then(done("social")),
+        localSeo(base).then(done("local")),
+        tech(base).then(done("tech")),
       ]);
 
       // Run heavy tasks (PSI + screenshots) in parallel with concurrency control
+      onStep("speed");
       const perf = await performanceAudit(base);
 
       // Capture screenshots: PSI mobile + Puppeteer desktop (memory-optimized)
+      onStep("screens");
       const shots = await limit(() => captureScreens(base.finalUrl, perf.pageSpeedInsights));
+      onStep("score");
 
       // Combine all results
       const sections = {
