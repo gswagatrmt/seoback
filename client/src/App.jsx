@@ -13,6 +13,8 @@ const STEPS = {
   screens: { from: 74, to: 92, label: "Capturing desktop and mobile screenshots…" },
   score: { from: 92, to: 97, label: "Scoring your results…" },
 };
+const ORDER = Object.keys(STEPS); // tracker order under the bar
+const SHORT = { fetch: "Page", checks: "Checks", speed: "Speed", screens: "Screenshots", score: "Score" };
 const CHECKS = ["onpage", "tech", "social", "local"];
 const CHECK_NAMES = { onpage: "on-page SEO", tech: "technical SEO", social: "social profiles", local: "local SEO" };
 
@@ -30,6 +32,7 @@ export default function App() {
   const [err, setErr] = useState("");
   const [progress, setProgress] = useState(0);
   const [stepLabel, setStepLabel] = useState("");
+  const [stepIdx, setStepIdx] = useState(0);
   const running = useRef(false);
   const [pdfBusy, setPdfBusy] = useState(false);
 
@@ -96,6 +99,7 @@ export default function App() {
     let p = 0, cap = STEPS.fetch.to;
     const pending = new Set(CHECKS);
     setStepLabel(STEPS.fetch.label);
+    setStepIdx(0);
     const timer = setInterval(() => {
       const limit = Math.max(cap, Math.min(90, (Date.now() - start) / 1000 * 1.2));
       // % per 100 ms: grows with progress (slow -> fast), plus a smooth catch-up when the server is well ahead.
@@ -110,6 +114,7 @@ export default function App() {
       if (STEPS[step]) {
         cap = STEPS[step].to;
         setStepLabel(STEPS[step].label);
+        setStepIdx(ORDER.indexOf(step));
       } else if (pending.delete(step)) {
         cap = Math.min(STEPS.checks.to, cap + 6); // one of the four parallel checks finished
         setStepLabel(pending.size ? `Checking ${[...pending].map((c) => CHECK_NAMES[c]).join(", ")}…` : "All checks done…");
@@ -151,7 +156,8 @@ export default function App() {
       }
       handle(buf);
       if (!r.ok || !j?.ok) throw new Error(j?.error || "Audit failed");
-      setStepLabel("Done!");
+      setStepLabel("Done! Preparing your report…");
+      setStepIdx(ORDER.length);
       await finish();
       const bg = document.querySelector(".elementor-element-b35b410"); // Elementor section behind the tool
       if (bg) bg.style.backgroundImage = "none";
@@ -192,6 +198,14 @@ export default function App() {
             }}
           />
         </div>
+        <ol className="progress-steps" aria-hidden="true">
+          {ORDER.map((k, i) => (
+            <li key={k} className={i < stepIdx ? "done" : i === stepIdx ? "active" : ""}>
+              <span className="ps-dot" />
+              <span className="ps-name">{SHORT[k]}</span>
+            </li>
+          ))}
+        </ol>
         {stepLabel && <div className="progress-step" aria-live="polite">{stepLabel}</div>}
         </>
       )}

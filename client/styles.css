@@ -1260,6 +1260,7 @@
 }
 
 #seo-audit-root .loading-container {
+  font-family:Poppins, Inter, Arial, sans-serif;
   width:100%;
   height:25px;
   background-color:#e0e0e0;
@@ -1302,7 +1303,7 @@
   background-color:var(--bs-progress-bg);
   border-radius:var(--bs-progress-border-radius);
   box-shadow:none;
-  font-family:Arial,sans-serif;
+  font-family:Poppins, Inter, Arial, sans-serif;
   position:relative
 }
 
@@ -1452,11 +1453,112 @@
 }
 
 /* Live step under the progress bar ("Measuring page speed…"). */
+/* Step tracker under the bar: done = green tick, active = pulsing blue dot, pending = grey. */
+#seo-audit-root .progress-steps,
 #seo-audit-root .progress-step {
-  margin:8px 0 0;
-  font-size:14px;
-  color:#4B5563;
+  font-family:Poppins, Inter, Arial, sans-serif
+}
+
+#seo-audit-root .progress-steps {
+  display:flex;
+  justify-content:space-between;
+  list-style:none;
+  margin:14px auto 0;
+  padding:0;
+  max-width:560px;
+  position:relative
+}
+
+#seo-audit-root .progress-steps::before {
+  content:"";
+  position:absolute;
+  top:9px;
+  left:8%;
+  right:8%;
+  height:2px;
+  background:#E5E7EB
+}
+
+#seo-audit-root .progress-steps li {
+  position:relative;
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  font-weight:600;
+  color:#9CA3AF;
+  margin:0;
+  padding:0
+}
+
+#seo-audit-root .ps-dot {
+  width:20px;
+  height:20px;
+  border-radius:50%;
+  background:#fff;
+  border:2px solid #D1D5DB;
+  box-sizing:border-box;
+  display:flex;
+  align-items:center;
+  justify-content:center
+}
+
+#seo-audit-root .progress-steps li.active {
+  color:#1B84FF
+}
+
+#seo-audit-root .progress-steps li.active .ps-dot {
+  border-color:#1B84FF;
+  box-shadow:0 0 0 4px rgba(27,132,255,.18);
+  animation:ps-pulse 1.4s ease-in-out infinite
+}
+
+#seo-audit-root .progress-steps li.active .ps-dot::after {
+  content:"";
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:#1B84FF
+}
+
+#seo-audit-root .progress-steps li.done {
+  color:#16A34A
+}
+
+#seo-audit-root .progress-steps li.done .ps-dot {
+  background:#16A34A;
+  border-color:#16A34A
+}
+
+#seo-audit-root .progress-steps li.done .ps-dot::after {
+  content:"";
+  width:5px;
+  height:9px;
+  border:solid #fff;
+  border-width:0 2px 2px 0;
+  transform:translateY(-1px) rotate(45deg)
+}
+
+@keyframes ps-pulse {
+  50% { box-shadow:0 0 0 7px rgba(27,132,255,.08) }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #seo-audit-root .progress-steps li.active .ps-dot { animation:none }
+}
+
+#seo-audit-root .progress-step {
+  margin:10px 0 0;
+  font-size:13px;
+  font-weight:500;
+  color:#6B7280;
   text-align:center
+}
+
+@media screen and (max-width: 480px) {
+  #seo-audit-root .progress-steps li { font-size:10.5px }
 }
 
 /* ===== Audit Results card: full width like the cards below it ===== */
