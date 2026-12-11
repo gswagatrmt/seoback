@@ -1450,3 +1450,49 @@
     break-inside: avoid
   }
 }
+
+/* ===== Audit Results card: full width like the cards below it ===== */
+#seo-audit-root .audit-summary-container {
+  max-width:none;
+  padding-left:0;
+  padding-right:0
+}
+
+#seo-audit-root .audit-summary-container .card.audit-card {
+  flex:1 1 100%;
+  max-width:none
+}
+
+/* Overall gauge stays on its own line on top; the four section gauges sit under it. */
+#seo-audit-root .audit-card .gauge-container {
+  flex:1 1 100%
+}
+
+#seo-audit-root .audit-head {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px
+}
+
+#seo-audit-root .audit-head h2 {
+  margin:0;
+  min-width:0
+}
+
+/* WordPress theme capitalises headings ("Https://Rankmetop.Net/"); URLs and titles must keep their case. */
+#seo-audit-root h1,
+#seo-audit-root h2,
+#seo-audit-root h3,
+#seo-audit-root h4,
+#seo-audit-root .mono {
+  text-transform:none
+}
+
+/* PDF: Overall + the four gauges in one row, so Priority Fixes + Coverage still fit on page 1. */
+@media print {
+  #seo-audit-root .audit-card .gauge-container {
+    flex:0 1 auto
+  }
+}

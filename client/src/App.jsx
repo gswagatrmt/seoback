@@ -147,14 +147,14 @@ export default function App() {
       <div className="fullWidth" style={{ width: "100%" }}>
         {data && !loading && progress === 100 && (
           <div className="fade-in-up">
-            {!window.__RMT_PDF__ && (
-              <div style={{ display: "flex", justifyContent: "flex-end", margin: "8px 0" }}>
+            <Report
+              data={data}
+              actions={!window.__RMT_PDF__ && (
                 <button type="button" className="btn" onClick={downloadPdf} disabled={pdfBusy}>
                   {pdfBusy ? "Preparing PDF…" : "Download PDF"}
                 </button>
-              </div>
-            )}
-            <Report data={data} />
+              )}
+            />
           </div>
         )}
       </div>

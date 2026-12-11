@@ -215,7 +215,7 @@ Missing HTTPS, sitemaps, or structured data can restrict visibility. Fixing thes
   return { heading, paragraph, tone };
 }
 
-export default function Report({ data }) {
+export default function Report({ data, actions }) {
   const { meta, grades, sections } = data;
   const [serpOverride, setSerpOverride] = useState({});
 
@@ -274,11 +274,13 @@ export default function Report({ data }) {
       {/* ===== Top summary (flex, auto-wrap, balanced) ===== */}
 <div className="audit-summary-container">
   {/* === Audit Results Card === */}
-  <div className="card">
-    <div style={centerRow}>
+  <div className="card audit-card">
+    {/* Title left, actions (Download PDF) right; wraps under the title on small screens. */}
+    <div className="audit-head">
       <h2>
         Audit Results: <span className="mono">{meta.url}</span>
       </h2>
+      {actions}
     </div>
 
     <div
@@ -305,8 +307,7 @@ export default function Report({ data }) {
           flexWrap: "wrap",
           justifyContent: "center",
           alignItems: "center",
-          gap: 12,
-          width: "100%",
+          gap: 24,
         }}
       >
         <FullGauge
