@@ -3,16 +3,83 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-    <title>RankMeTop SEO Audit Tool</title>
+    <title>RankMeTop SEO Audit Tool (local copy of the WordPress widget)</title>
     <link rel="icon" href="/logo.png">
-    <meta name="theme-color" content="#FFD200" />
-   <link rel="preconnect" href="https://fonts.googleapis.com">
-   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/styles.css"/>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+<!-- ===== Copy of the live Elementor HTML widget on rankmetop.net/free-seo-audit/ (2026-12-11). Keep in sync with WordPress. ===== -->
+<!-- Static Elementor Form -->
+<form id="firstForm"
+  style="max-width:600px;margin:20px auto;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;">
+  <div style="flex:1;min-width:250px;">
+    <input type="text" id="websiteUrl" placeholder="Enter your website URL" required=""
+      style="width:100%;padding:10px 15px;font-size:16px;border:1px solid #ccc;border-radius:5px;">
+    <div id="errorMsg" style="color:red;font-size:14px;margin-top:5px;display:none;"></div>
+  </div>
+  <button type="submit"
+    style="padding:1px 30px;background:#fac724;color:#fff;font-size:18px;font-weight:600;border:none;border-radius:6px;cursor:pointer;height:44px;">
+    Get Free SEO Audit
+  </button>
+</form>
+<!-- React output -->
+<div id="seo-audit-root">
+  <div style="max-width: 650px; margin: 20px auto;"></div>
+</div>
+<!-- Live loads /wp-content/uploads/seo-widget/seo-audit.css here; locally main.jsx imports ../styles.css instead. -->
+<script>
+  // ============================================
+  // BACKGROUND ADJUSTMENT SCRIPT
+  // ============================================
+  (function () {
+    function adjustBackgroundImage() {
+      const backgroundDiv = document.querySelector('.elementor-element-b35b410');
+      if (backgroundDiv) {
+        // backgroundDiv.style.setProperty('background-position', 'center top', 'important');
+        console.log('Background image position adjusted to top');
+      }
+    }
+    const reactRoot = document.getElementById('seo-audit-root');
+    if (reactRoot) {
+      const observer = new MutationObserver(function (mutations) {
+        mutations.forEach(function (mutation) {
+          const reportElement = reactRoot.querySelector('.container');
+          if (reportElement && reportElement.children.length > 1) {
+            adjustBackgroundImage();
+            observer.disconnect();
+          }
+        });
+      });
+      observer.observe(reactRoot, { childList: true, subtree: true });
+    }
+    window.adjustAuditBackground = adjustBackgroundImage;
+  })();
+  // ============================================
+  // FORM INPUT CLEANUP
+  // ============================================
+  document.getElementById('websiteUrl').addEventListener('blur', function () {
+    let val = this.value.trim();
+    val = val.replace(/^https?:\/\//i, '');
+    val = val.split('/')[0];
+    val = val.replace(/\/+$/, '');
+    this.value = val;
+  });
+  // ============================================
+  // FORM SUBMISSION HANDLER
+  // ============================================
+  document.getElementById('firstForm').addEventListener('submit', function (event) {
+    event.preventDefault();
+    const websiteUrl = document.getElementById('websiteUrl').value.trim();
+    if (typeof window.ReactApp !== 'undefined' && window.ReactApp.runAudit) {
+      window.ReactApp.runAudit(websiteUrl);
+    } else {
+      console.error("React is not available");
+    }
+  });
+</script>
+<!-- Live loads /wp-content/uploads/seo-widget/seo-audit.js dynamically; locally Vite serves the source. -->
+<script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

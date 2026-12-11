@@ -23,7 +23,7 @@ app.use(cors({
 }));
 
 // Use bodyParser to parse incoming requests with JSON payload
-app.use(bodyParser.json({ limit: "1mb" }));
+app.use(bodyParser.json({ limit: "10mb" })); // PDF requests carry the full result incl. base64 screenshots
 
 // Get the directory name from the current module URL (for ES Modules)
 const __filename = fileURLToPath(import.meta.url);

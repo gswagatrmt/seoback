@@ -107,8 +107,8 @@ async function detectSiteComplexity(url) {
 }
 
 // ------------------ Memory-Optimized Puppeteer Browser (Under 512MB RAM) ------------------
-async function getBrowser() {
-  if (browserInstance) {
+export async function getBrowser() {
+  if (browserInstance?.connected) {
     console.log("[BROWSER] Reusing existing browser instance");
     return browserInstance;
   }

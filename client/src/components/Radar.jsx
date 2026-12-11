@@ -27,11 +27,12 @@ export default function Radar({ scores }) {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
+  // viewBox is 40px wider on each side so the Social/Technical labels never get clipped.
   return (
     <svg
       width="100%"
       height={dims}
-      viewBox={`0 0 ${dims} ${dims}`}
+      viewBox={`-40 0 ${dims + 80} ${dims}`}
       style={{ overflow: "visible" }}
     >
       {/* Outer ring */}

@@ -4,9 +4,97 @@ import Radar from "./components/Radar.jsx";
 import Badge from "./components/Badge.jsx";
 import Kpi from "./components/Kpi.jsx";
 import Check from "./components/Check.jsx";
+import SocialIcon from "./components/SocialIcon.jsx";
+import PriorityFixes from "./components/PriorityFixes.jsx";
+
+// Same score bands as the gauge number colours (FullGauge).
+const scoreTone = (n) => (n >= 90 ? "tone-a" : n >= 80 ? "tone-b" : n >= 65 ? "tone-c" : n >= 50 ? "tone-d" : "tone-e");
 import SerpPreview from "./components/SerpPreview.jsx";
 import HeadingMatrix from "./components/HeadingMatrix.jsx";
 import { useState } from "react";
+
+// Keywords arrive lowercase; show acronyms in caps and other words capitalised ("plumbing hvac" -> "Plumbing HVAC").
+const ACRONYMS = new Set(["seo", "hvac", "ppc", "ai", "ux", "ui", "usa", "us", "uk", "llc", "crm", "b2b", "b2c", "roi", "faq", "diy", "ac", "it", "pr", "cbd", "nyc", "la", "ca", "tx", "fl", "ny"]);
+const niceWord = (s = "") =>
+  s.split(" ").map((w) => (ACRONYMS.has(w.toLowerCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(" ");
+
+// "164 characters, 4 over the recommended 130–160."
+const lengthMsg = (len, min, max) =>
+  len < min ? `${len} characters, ${min - len} under the recommended ${min}–${max}.`
+  : len > max ? `${len} characters, ${len - max} over the recommended ${min}–${max}.`
+  : `${len} characters, within the recommended ${min}–${max}.`;
+
+// Social networks shown in "Linked Social Profiles" (always = listed even when missing); logos in SocialIcon.jsx.
+const SOCIALS = [
+  { key: "facebook", name: "Facebook", always: true },
+  { key: "instagram", name: "Instagram", always: true },
+  { key: "linkedin", name: "LinkedIn", always: true },
+  { key: "youtube", name: "YouTube", always: true },
+  { key: "twitter", name: "X (Twitter)", always: true },
+  { key: "tiktok", name: "TikTok" },
+  { key: "pinterest", name: "Pinterest" },
+];
+// "https://www.instagram.com/rankmetopofficials/" -> "@rankmetopofficials"
+const handleOf = (url) => {
+  try {
+    const u = new URL(url);
+    const parts = u.pathname.split("/").filter(Boolean).filter((p) => !["company", "in", "user", "c", "channel"].includes(p));
+    const last = parts[parts.length - 1];
+    return last ? (last.startsWith("@") ? last : `@${last}`) : u.hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+};
+
+// Platform-specific "where to do it" tips, keyed by check then by detected platform (tech.platform.name).
+// Unknown platform → no tip, so the fix text stays generic.
+const TIPS = {
+  alt: {
+    WordPress: "In WordPress: Media Library → select the image → Alt Text.",
+    Shopify: "In Shopify: open the product or file → click the image → Add alt text.",
+    Wix: "In Wix: click the image → Settings → “What's in the image?”.",
+    Squarespace: "In Squarespace: edit the image block → Image → Alt text.",
+    Webflow: "In Webflow: Assets panel → image settings → Alt text.",
+  },
+  favicon: {
+    WordPress: "In WordPress: Appearance → Customize → Site Identity → Site Icon.",
+    Shopify: "In Shopify: Online Store → Themes → Customize → Theme settings → Favicon.",
+    Wix: "In Wix: Settings → Website Settings → Favicon.",
+    Squarespace: "In Squarespace: Design → Browser Icon.",
+    Webflow: "In Webflow: Site settings → General → Favicon.",
+  },
+  seo: {
+    WordPress: "In WordPress, an SEO plugin such as Yoast or Rank Math lets you set this per page.",
+    Shopify: "In Shopify: edit the page or product → Search engine listing.",
+    Wix: "In Wix: page menu → SEO basics.",
+    Squarespace: "In Squarespace: Page settings → SEO.",
+    Webflow: "In Webflow: Page settings → SEO and Open Graph settings.",
+  },
+  schema: {
+    WordPress: "In WordPress, Yoast, Rank Math or Schema Pro can generate it.",
+    Shopify: "Most Shopify themes add product schema; add Organization schema with a schema app or in theme.liquid.",
+    Wix: "In Wix: page SEO settings → Advanced SEO → Structured Data Markup.",
+    Squarespace: "In Squarespace: add JSON-LD via Settings → Advanced → Code Injection.",
+    Webflow: "In Webflow: add JSON-LD in Page settings → Custom code.",
+  },
+  sitemap: {
+    WordPress: "WordPress has a built-in /wp-sitemap.xml; SEO plugins add a better one.",
+    Shopify: "Shopify creates /sitemap.xml automatically.",
+    Wix: "Wix creates /sitemap.xml automatically once the site is published and connected to a domain.",
+    Squarespace: "Squarespace creates /sitemap.xml automatically.",
+    Webflow: "In Webflow: Site settings → SEO → Auto-generate sitemap.",
+  },
+};
+
+// Specific problems a check found (from the audit's "issues" arrays).
+function Issues({ list }) {
+  if (!list?.length) return null;
+  return <ul className="issue-list">{list.map((i) => <li key={i}>{i}</li>)}</ul>;
+}
+
+// Shown under a check that failed or has a warning.
+const Fix = ({ show, children }) =>
+  show ? <p className="fix"><strong>How to fix:</strong> {children}</p> : null;
 
 const Meter = ({ v }) => (
   <div className="meter">
@@ -151,6 +239,8 @@ export default function Report({ data }) {
   const pe = sections.performance;
   const so = sections.social;
   const te = sections.tech;
+  // " In WordPress: …" style tip for the detected platform, or "" when unknown.
+  const tip = (key) => (TIPS[key]?.[te.platform?.name] ? ` ${TIPS[key][te.platform.name]}` : "");
   const lo = sections.local;
 
   const perfOk = {
@@ -246,35 +336,39 @@ export default function Report({ data }) {
       </div>
     </div>
 </div>
-    <div className="label" style={{ marginTop: 16 }}>
-      Fetched: {new Date(meta.fetchedAt).toLocaleString()}
+    <div className="label fetched-at" style={{ marginTop: 16, fontSize: 12, color: "#6B7280", textAlign: "center" }}>
+      Checked on {new Date(meta.fetchedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
     </div>
   </div>
 
 
-  {/* === Coverage Card (same visual balance) === */}
-  <div className="card">
-    <div style={{ ...centerRow, justifyContent: "center" }}>
-      <h2>Coverage</h2>
-    </div>
-
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "center",
-        alignItems: "center",
-        flexWrap: "wrap",
-        marginTop: 40,
-        width: "100%",
-      }}
-    >
-      <Radar scores={radarScores} />
-    </div>
-  </div>
 </div>
 
+  {/* === Priority Fixes + Coverage: side by side, stacked on small screens (outside the summary container, so full width) === */}
+  <div className="overview-row">
+    <PriorityFixes data={data} />
+    <div className="card coverage-card">
+      <div className="box-title">Coverage</div>
+      <div className="box-sub">How your score is balanced across the four areas.</div>
+      <div className="coverage-chart">
+        <Radar scores={radarScores} />
+      </div>
+      <div className="score-bars">
+        {[["On-Page", grades.onpage], ["Technical", grades.techlocal], ["Performance", grades.performance], ["Social", grades.social]]
+          .filter(([, g]) => g?.score != null)
+          .map(([name, g]) => (
+            <div key={name} className={`score-bar ${scoreTone(g.score)}`}>
+              <span className="sb-name">{name}</span>
+              <span className="sb-track"><span className="sb-fill" style={{ width: `${Math.max(0, Math.min(100, g.score))}%` }} /></span>
+              <span className="sb-num">{g.score}</span>
+            </div>
+          ))}
+      </div>
+    </div>
+  </div>
+
       {/* ===== Device Rendering View (balanced & fixed) ===== */}
-      <div className="card">
+      <div className="card pdf-new-page">
         <h2>Device Preview</h2>
 
         <div
@@ -445,39 +539,55 @@ export default function Report({ data }) {
         <div className="element-block">
           <div className="element-header">
             <strong>Title Tag</strong>
-            <Check ok={on.title.ok} />
+            <Check ok={on.title.ok} warn={!!on.title.value} />
           </div>
           <p>
-            You have a Title Tag, ideally it should be between 50 and 60
-            characters in length (including spaces).
+            {on.title.value
+              ? `Your title is ${lengthMsg(on.title.length, 40, 60)}`
+              : "No title tag found."}
           </p>
-          <p>
-            <em>{on.title.value || "(No title found)"}</em>
-          </p>
-          <p>Length: {on.title.length}</p>
+          {on.title.value && (
+            <p>
+              <em>{on.title.value}</em>
+            </p>
+          )}
           <p className="note">
             Title Tags help search engines understand and categorize your content.
           </p>
+          <Fix show={!on.title.ok}>
+            {on.title.value
+              ? "Rewrite the title to 40–60 characters with your main keyword near the start, so Google shows it in full."
+              : "Add a <title> tag of 40–60 characters with your main keyword and brand name."}
+            {tip("seo")}
+          </Fix>
         </div>
 
         {/* Meta Description */}
         <div className="element-block">
           <div className="element-header">
             <strong>Meta Description</strong>
-            <Check ok={on.metaDescription.ok} />
+            <Check ok={on.metaDescription.ok} warn={!!on.metaDescription.value} />
           </div>
           <p>
-            {on.metaDescription.ok
-              ? "Your page has a Meta Description of optimal length (between 120 and 160 characters)."
-              : "Your page’s Meta Description is missing or not within the recommended 120–160 character range."}
+            {on.metaDescription.value
+              ? `Your meta description is ${lengthMsg(on.metaDescription.length, 130, 160)}`
+              : "No meta description found."}
           </p>
-          <p>
-            <em>{on.metaDescription.value || "(No description found)"}</em>
-          </p>
-          <p>Length: {on.metaDescription.length}</p>
+          {on.metaDescription.value && (
+            <p>
+              <em>{on.metaDescription.value}</em>
+            </p>
+          )}
           <p className="note">
             Meta Descriptions guide users and improve click-through rates.
           </p>
+          {on.metaDescription.sameAsTitle && <Issues list={["The meta description just repeats the title"]} />}
+          <Fix show={!on.metaDescription.ok}>
+            {on.metaDescription.value
+              ? "Adjust the description to 130–160 characters so it isn't cut off in search results; keep a clear call to action."
+              : "Add a meta description of 130–160 characters that summarizes the page and invites the click."}
+            {tip("seo")}
+          </Fix>
         </div>
 
         {/* H1 */}
@@ -488,7 +598,7 @@ export default function Report({ data }) {
             {(() => {
               const hasSingleH1 = on.headingUsage.levels.h1 === 1;
 
-              return <Check ok={hasSingleH1} />;
+              return <Check ok={hasSingleH1 && !on.headingUsage.h1SameAsTitle} warn={hasSingleH1} />;
             })()}
           </div>
           <p>
@@ -523,9 +633,11 @@ export default function Report({ data }) {
           )}
 
           <p>H1 count: {on.headingUsage.levels.h1}</p>
+          {on.headingUsage.h1SameAsTitle && <Issues list={["The H1 is identical to the title tag; use it to say the same thing in different words"]} />}
           <p className="note">
             Use a single H1 to define the main topic of the page.
           </p>
+          <Fix show={on.headingUsage.levels.h1 !== 1}>{on.headingUsage.levels.h1 === 0 ? "Add one H1 heading that states the page's main topic and keyword." : "Keep a single H1 for the main topic; change the other H1s to H2s."}</Fix>
         </div>
 
         {/* H2–H6 */}
@@ -535,7 +647,7 @@ export default function Report({ data }) {
             {(() => {
               const hasGoodHeadings =
                 on.headingUsage.levels.h2 > 0 && on.headingUsage.levels.h3 > 0;
-              return <Check ok={hasGoodHeadings} />;
+              return <Check ok={hasGoodHeadings && !on.headingOrder?.skipped?.length && !on.headingOrder?.empty} warn={hasGoodHeadings} />;
             })()}
           </div>
           <p>
@@ -567,9 +679,14 @@ export default function Report({ data }) {
             </table>
           </div>
 
+          <Issues list={[
+            ...(on.headingOrder?.skipped?.length ? [`Heading levels are skipped: ${on.headingOrder.skipped.join(", ")}`] : []),
+            ...(on.headingOrder?.empty ? [`${on.headingOrder.empty} empty heading(s)`] : []),
+          ]} />
           <p className="note">
             Subheadings improve readability and help search engines parse content structure.
           </p>
+          <Fix show={!(on.headingUsage.levels.h2 > 0 && on.headingUsage.levels.h3 > 0) || on.headingOrder?.skipped?.length > 0 || on.headingOrder?.empty > 0}>Break the content into sections with H2 headings and H3s for sub-points, in order (no jumping from H2 to H4), and remove empty headings.</Fix>
         </div>
 
         {/* Word Count */}
@@ -587,39 +704,107 @@ export default function Report({ data }) {
           <p className="note">
             Aim for depth and relevance, not just length.
           </p>
+          <Fix show={on.contentAmount.thin}>Expand the page to at least 500 words of useful content: services, areas served, FAQs and proof such as reviews.</Fix>
         </div>
 
         {/* ALT */}
         <div className="element-block">
           <div className="element-header">
             <strong>Image ALT Attributes</strong>
-            <Check ok={on.altAttributes.missing === 0} />
+            <Check ok={on.altAttributes.missing === 0 && !on.altAttributes.poor} warn={on.altAttributes.missing <= (on.altAttributes.total || 0) * 0.25} />
           </div>
           <p>
             {on.altAttributes.missing === 0
               ? "All images include ALT attributes."
-              : `${on.altAttributes.missing} image(s) are missing ALT attributes.`}
+              : on.altAttributes.total
+                ? `${on.altAttributes.missing} of ${on.altAttributes.total} image(s) are missing ALT attributes.`
+                : `${on.altAttributes.missing} image(s) are missing ALT attributes.`}
+            {on.altAttributes.decorative > 0 && ` ${on.altAttributes.decorative} image(s) are marked decorative (alt=""), which is correct.`}
           </p>
+          {on.altAttributes.poor > 0 && <Issues list={[`${on.altAttributes.poor} image(s) use a file name or generic word as alt text (e.g. ${on.altAttributes.poorExamples.join(", ")})`]} />}
           <p className="note">
             ALT text improves accessibility and image SEO.
           </p>
+          <Fix show={on.altAttributes.missing > 0 || on.altAttributes.poor > 0}>{`Give every meaningful image short alt text that describes it; use alt="" only for purely decorative images.${tip("alt")}`}</Fix>
         </div>
 
         {/* Lang */}
         <div className="element-block">
           <div className="element-header">
             <strong>Language Attribute</strong>
-            <Check ok={!!on.lang.value} />
+            <Check ok={!!on.lang.value && on.lang.valid !== false && !(on.hreflang?.present && !on.hreflang.xDefault)} warn={!!on.lang.value} />
           </div>
           <p>
             {on.lang.value
               ? `Declared language: ${on.lang.value}`
               : "No language declared in the HTML tag."}
           </p>
+          <Issues list={[
+            ...(on.lang.value && on.lang.valid === false ? [`"${on.lang.value}" is not a valid language code (use e.g. en or en-US)`] : []),
+            ...(on.hreflang?.present && !on.hreflang.xDefault ? ["hreflang tags found without an x-default fallback"] : []),
+          ]} />
           <p className="note">
             The “lang” attribute helps deliver localized results.
           </p>
+          <Fix show={!on.lang.value || on.lang.valid === false}>Add a valid lang attribute to the html tag, e.g. &lt;html lang="en-US"&gt;.</Fix>
         </div>
+
+        {/* Main keyword placement */}
+        {on.keywordPlacement && (() => {
+          const k = on.keywordPlacement;
+          const missing = [!k.inTitle && "title", !k.inH1 && "H1", !k.inFirstParagraph && "opening paragraph"].filter(Boolean);
+          return (
+            <div className="element-block">
+              <div className="element-header">
+                <strong>Main Keyword Placement</strong>
+                <Check ok={!missing.length} warn={k.inTitle || k.inH1} />
+              </div>
+              <p>
+                Main keyword (most used on the page): <strong>{niceWord(k.keyword)}</strong>.{" "}
+                {missing.length ? `Not found in the ${missing.join(", ")}.` : "It appears in the title, the H1 and the opening paragraph."}
+              </p>
+              <p className="note">The topic should be clear from the top of the page.</p>
+              <Fix show={missing.length > 0}>Use the page's main keyword in the title, the H1 and the first paragraph, written naturally.</Fix>
+            </div>
+          );
+        })()}
+
+        {/* Links */}
+        {on.links && (
+          <div className="element-block">
+            <div className="element-header">
+              <strong>Links</strong>
+              <Check ok={on.links.inBody > 0 && !on.links.generic && !on.links.empty} warn={on.links.inBody > 0} />
+            </div>
+            <p>
+              {on.links.internal} internal and {on.links.external} external links; {on.links.inBody} internal link(s) inside the page content (outside menus and footer).
+            </p>
+            <Issues list={[
+              ...(!on.links.inBody ? ["No internal links inside the content; links only appear in menus or the footer"] : []),
+              ...(on.links.generic ? [`${on.links.generic} link(s) use vague text such as "${on.links.genericExamples.join('", "')}"`] : []),
+              ...(on.links.empty ? [`${on.links.empty} link(s) have no text or label`] : []),
+            ]} />
+            <p className="note">Descriptive links within the content help users and spread ranking signals to related pages.</p>
+            <Fix show={!on.links.inBody || on.links.generic > 0 || on.links.empty > 0}>Link to related pages from inside the content, using text that says where the link goes (e.g. "AC repair in San Jose", not "click here"); give icon-only links an aria-label.</Fix>
+          </div>
+        )}
+
+        {/* Trust signals */}
+        {on.trust && (() => {
+          const items = [["Phone", on.trust.phone], ["Email", on.trust.email], ["Address", on.trust.address], ["About page", on.trust.about], ["Contact page", on.trust.contact], ["Privacy policy", on.trust.privacy]];
+          const missing = items.filter(([, v]) => !v).map(([n]) => n);
+          return (
+            <div className="element-block">
+              <div className="element-header">
+                <strong>Trust Signals</strong>
+                <Check ok={!missing.length} warn={on.trust.count >= 4} />
+              </div>
+              <p>{items.map(([n, v]) => `${v ? "✓" : "✗"} ${n}`).join(" · ")}</p>
+              <p className="note">Visible contact details and company pages build trust with visitors and with Google.</p>
+              <Fix show={missing.length > 0}>{`Add the missing items to the page or its footer: ${missing.join(", ")}.`}</Fix>
+            </div>
+          );
+        })()}
       </div>
 
       {/* ===== Keyword Consistency ===== */}
@@ -648,7 +833,7 @@ export default function Report({ data }) {
               ) : (
                 sections.onpage.keywordConsistency.keywords.map((k) => (
                   <tr key={k.keyword}>
-                    <td style={{ textTransform: "capitalize" }}>{k.keyword}</td>
+                    <td>{niceWord(k.keyword)}</td>
                     <td><Check ok={k.inTitle} /></td>
                     <td><Check ok={k.inMeta} /></td>
                     <td><Check ok={k.inHeadings} /></td>
@@ -679,7 +864,7 @@ export default function Report({ data }) {
                   <tbody>
                     {sections.onpage.keywordConsistency.phrases.map((p) => (
                       <tr key={p.phrase}>
-                        <td style={{ textTransform: "capitalize" }}>{p.phrase}</td>
+                        <td>{niceWord(p.phrase)}</td>
                         <td><Check ok={p.inTitle} /></td>
                         <td><Check ok={p.inMeta} /></td>
                         <td><Check ok={p.inHeadings} /></td>
@@ -730,26 +915,59 @@ export default function Report({ data }) {
           })()}
         </div>
 
+        {/* Platform (informational, no pass/fail) */}
+        {te.platform?.name && (
+          <div className="element-block">
+            <div className="element-header">
+              <strong>Website Platform</strong>
+              <Check info />
+            </div>
+            <p>
+              Built with {te.platform.name}
+              {te.platform.builder ? ` (${te.platform.builder})` : ""}. The fix tips in this report include {te.platform.name} steps.
+            </p>
+          </div>
+        )}
+
         {/* SSL */}
         <div className="element-block">
           <div className="element-header">
             <strong>SSL</strong>
-            <Check ok={te.ssl.enabled} />
+            <Check ok={te.ssl.ok ?? te.ssl.enabled} warn={te.ssl.enabled && (te.ssl.issues?.length > 0 || te.securityHeaders?.hsts === false)} />
           </div>
           <p>{te.ssl.enabled ? "SSL enabled." : "SSL not detected."}</p>
+          {te.ssl.cert && (
+            <p>Certificate by {te.ssl.cert.issuer || "unknown issuer"}, valid for {te.ssl.cert.daysLeft} more days.</p>
+          )}
+          {te.securityHeaders && (
+            <p>
+              Security headers:{" "}
+              {[["HSTS", te.securityHeaders.hsts], ["nosniff", te.securityHeaders.contentTypeOptions], ["Clickjacking protection", te.securityHeaders.frameProtection], ["Referrer-Policy", te.securityHeaders.referrerPolicy]]
+                .map(([n, ok]) => `${ok ? "✓" : "✗"} ${n}`).join(" · ")}
+            </p>
+          )}
+          <Issues list={[...(te.ssl.issues || []), ...(te.ssl.enabled && te.securityHeaders?.hsts === false ? ["HSTS header missing: browsers may still try http:// first"] : [])]} />
           <p className="note">HTTPS is a ranking and trust signal.</p>
+          <Fix show={!te.ssl.enabled || te.ssl.issues?.length > 0 || te.securityHeaders?.hsts === false}>
+            {!te.ssl.enabled
+              ? "Install an SSL certificate (free with Let's Encrypt or Cloudflare) so the site loads over https://."
+              : "Renew or fix the certificate if flagged, change any http:// file links to https://, and enable HSTS (Strict-Transport-Security) at the server or CDN."}
+          </Fix>
         </div>
 
         {/* HTTPS Redirect */}
         <div className="element-block">
           <div className="element-header">
             <strong>HTTPS Redirect</strong>
-            <Check ok={te.httpsRedirect.ok} />
+            <Check ok={te.httpsRedirect.ok && !te.httpsRedirect.issues?.length} warn={te.httpsRedirect.ok} />
           </div>
           <p>
             {te.httpsRedirect.ok ? "Redirect to HTTPS works." : "No redirect to HTTPS found."}
+            {te.httpsRedirect.chain?.length > 0 && <> Tested: {te.httpsRedirect.chain.join(" → ")}</>}
           </p>
+          <Issues list={te.httpsRedirect.issues} />
           <p className="note">Enforce secure access for users and crawlers.</p>
+          <Fix show={!te.httpsRedirect.ok || te.httpsRedirect.issues?.length > 0}>Redirect every http:// address to https:// with a permanent (301) redirect at the server or CDN.</Fix>
         </div>
 
         {/* Noindex Detection */}
@@ -769,12 +987,17 @@ export default function Report({ data }) {
               {!te.noindex.header && te.noindex.meta && (
                 <>Meta noindex tag detected in HTML head.</>
               )}
+              {!te.noindex.header && !te.noindex.meta && te.noindex.googlebot && (
+                <>A Googlebot-specific noindex tag was found.</>
+              )}
             </p>
           ) : (
             <p>No noindex directives detected. This page is indexable.</p>
-          )}<p className="note">
+          )}
+          {te.noindex.nofollow && <Issues list={["nofollow is set: search engines won't follow links on this page"]} />}<p className="note">
             Use noindex only for pages you don’t want search engines to index.
           </p>
+          <Fix show={te.noindex.present}>Remove the noindex directive (meta robots tag or X-Robots-Tag header) so Google can index this page.</Fix>
 
         </div>
 
@@ -782,19 +1005,23 @@ export default function Report({ data }) {
         <div className="element-block">
           <div className="element-header">
             <strong>Canonical Tag</strong>
-            <Check ok={on.canonical.present} />
+            <Check ok={te.canonical.present && !te.canonical.issues?.length} warn={te.canonical.present} />
           </div>
           <p>
-            {on.canonical.present
-              ? "Canonical URL specified."
-              : "No canonical tag detected. Define the preferred URL."}
+            {!te.canonical.present
+              ? "No canonical tag detected. Define the preferred URL."
+              : te.canonical.selfReferencing
+                ? "Canonical URL specified and points to this page."
+                : "Canonical URL specified."}
           </p>
           <p>
-            <em>{on.canonical.value || "(No canonical URL)"}</em>
+            <em>{te.canonical.value || "(No canonical URL)"}</em>
           </p>
+          <Issues list={te.canonical.issues} />
           <p className="note">
             Canonicals prevent duplicate content issues.
           </p>
+          <Fix show={!te.canonical.present || te.canonical.issues?.length > 0}>{te.canonical.present ? "Point the canonical at this page's own final https:// URL (unless it is a true duplicate) and keep exactly one tag." : "Add <link rel=\"canonical\" href=\"…\"> pointing to this page's preferred URL."}{tip("seo")}</Fix>
         </div>
 
 {/* Broken Links */}
@@ -809,7 +1036,11 @@ export default function Report({ data }) {
     {te.brokenLinks.ok
       ? "No broken links found."
       : `${te.brokenLinks.brokenCount} broken link(s) detected.`}
+    {te.brokenLinks.totalChecked > 0 && ` Checked ${te.brokenLinks.totalChecked} links (${te.brokenLinks.internalChecked ?? "?"} internal).`}
   </p>
+  {te.brokenLinks.redirectedInternalCount > 0 && (
+    <Issues list={[`${te.brokenLinks.redirectedInternalCount} internal link(s) go through a redirect; link straight to the final URL: ${te.brokenLinks.redirectedInternal.join(", ")}`]} />
+  )}
 
   {!te.brokenLinks.ok && te.brokenLinks.brokenExamples.length > 0 ? (
     <div
@@ -943,6 +1174,7 @@ export default function Report({ data }) {
   <p className="note">
     Broken links harm user experience and crawlability.
   </p>
+  <Fix show={!te.brokenLinks.ok}>Update or remove the broken links listed above, or redirect their targets to working pages.</Fix>
 </div>
 
 
@@ -950,7 +1182,7 @@ export default function Report({ data }) {
         <div className="element-block">
           <div className="element-header">
             <strong>robots.txt</strong>
-            <Check ok={te.robots.present && te.robots.optimized} />
+            <Check ok={te.robots.present && te.robots.optimized} warn={te.robots.present} />
           </div>
 
           {te.robots.present ? (
@@ -965,13 +1197,13 @@ export default function Report({ data }) {
                 >
                   {te.robots.url}
                 </a>{" "}
-                and contains valid directives or a sitemap entry.
+                and allows crawling.
               </p>
             ) : (
-              <p>
-                robots.txt found but needs optimization — missing{" "}
-                <code>User-agent</code>, <code>Disallow</code>, or <code>Sitemap</code>.
-              </p>
+              <>
+                <p>robots.txt found, with a few things to fix.</p>
+                <Issues list={te.robots.issues} />
+              </>
             )
           ) : (
             <p>
@@ -984,13 +1216,14 @@ export default function Report({ data }) {
           <p className="note">
             Define crawler access and include a Sitemap line when possible.
           </p>
+          <Fix show={!(te.robots.present && te.robots.optimized)}>{te.robots.present ? (te.robots.blocksAll || te.robots.blockedResources?.length ? "Remove the Disallow rules listed above so Google can crawl the site and load its CSS/JS; add a Sitemap: line if missing." : "Add a line like \"Sitemap: https://yoursite.com/sitemap.xml\" to robots.txt.") : "Create a robots.txt at the site root that allows crawling and lists your sitemap."}</Fix>
         </div>
 
         {/* sitemap.xml */}
         <div className="element-block">
           <div className="element-header">
             <strong>sitemap.xml</strong>
-            <Check ok={te.sitemap.present && te.sitemap.optimized} />
+            <Check ok={te.sitemap.present && te.sitemap.optimized} warn={te.sitemap.present} />
           </div>
 
           {te.sitemap.present ? (
@@ -1005,10 +1238,13 @@ export default function Report({ data }) {
                 >
                   {te.sitemap.url}
                 </a>{" "}
-                ({te.sitemap.urlCount} URLs)
+                ({te.sitemap.urlCount} URLs{te.sitemap.childSitemaps ? ` in ${te.sitemap.childSitemaps} sitemaps` : ""}{te.sitemap.listsThisPage ? ", including this page" : ""})
               </p>
             ) : (
-              <p>Sitemap detected but no valid URLs were found.</p>
+              <>
+                <p>Sitemap found at {te.sitemap.url} ({te.sitemap.urlCount} URLs), with a few things to fix.</p>
+                <Issues list={te.sitemap.issues} />
+              </>
             )
           ) : (
             <p>
@@ -1019,33 +1255,33 @@ export default function Report({ data }) {
           )}
 
           <p className="note">A good sitemap speeds up crawling.</p>
+          <Fix show={!(te.sitemap.present && te.sitemap.optimized)}>{te.sitemap.present ? "List only live, final (200) URLs, include this page, and resubmit the sitemap in Google Search Console." : "Create an XML sitemap and submit it in Google Search Console."}{tip("sitemap")}</Fix>
         </div>
 
         {/* schema.org */}
         <div className="element-block">
           <div className="element-header">
             <strong>Schema.org Structured Data</strong>
-            <Check ok={te.schemaOrg.present} />
+            <Check ok={te.schemaOrg.present && te.schemaOrg.optimized !== false} warn={te.schemaOrg.present} />
           </div>
-         
-           {te.schemaOrg.present ? (
-  te.schemaOrg.optimised ? (
-    <p>
-      Schema.org structured data found and optimized on the site.
-    </p>
-  ) : (
-    <p>
-      Schema.org structured data found but needs optimization.
-    </p>
-  )
-) : (
-  <p>
-    No Schema.org structured data detected.
-  </p>
-)}
+          <p>
+            {!te.schemaOrg.present
+              ? "No Schema.org structured data detected."
+              : te.schemaOrg.optimized
+                ? "Schema.org structured data found and complete."
+                : "Schema.org structured data found, with a few things to improve."}
+          </p>
+          {te.schemaOrg.types?.length > 0 && <p>Types found: {te.schemaOrg.types.join(", ")}</p>}
+          <Issues list={te.schemaOrg.issues} />
           <p className="note">
             Structured data helps search engines better understand your business information.
           </p>
+          <Fix show={!te.schemaOrg.present || !te.schemaOrg.optimized}>
+            {!te.schemaOrg.present
+              ? "Add Organization or LocalBusiness schema with name, logo, address, phone, opening hours and sameAs profiles."
+              : "Fix the points listed above, then test the page in Google's Rich Results Test."}
+            {!te.schemaOrg.present && tip("schema")}
+          </Fix>
         </div>
 
         
@@ -1053,25 +1289,28 @@ export default function Report({ data }) {
         <div className="element-block">
           <div className="element-header">
             <strong>Favicon</strong>
-           <Check ok={te.favicon.present} />
+           <Check ok={te.favicon.present && te.favicon.loads !== false} warn={te.favicon.present} />
           </div>
-          <p>{te.favicon.present ? "Favicon detected." : "No favicon detected."}</p>
+          <p>{!te.favicon.present ? "No favicon detected." : te.favicon.loads === false ? "A favicon tag exists, but the icon file doesn't load." : "Favicon detected."}</p>
           <p className="note">Favicons aid recognition in tabs and SERP.</p>
+          <Fix show={!te.favicon.present || te.favicon.loads === false}>Upload a square site icon of at least 512×512 px.{tip("favicon")}</Fix>
         </div>
 
         <div className="element-block">
           <div className="element-header">
             <strong>Viewport Meta Tag</strong>
-            <Check ok={te.viewport.present} />
+            <Check ok={te.viewport.present && !te.viewport.blocksZoom} warn={te.viewport.present} />
           </div>
           <p>
             {te.viewport.present
               ? "Responsive viewport detected."
               : "No viewport meta tag found."}
           </p>
+          {te.viewport.blocksZoom && <Issues list={["The viewport blocks pinch-zoom (user-scalable=no or maximum-scale=1), which hurts accessibility"]} />}
           <p className="note">
             The viewport tag lets browsers render correctly on different screens.
           </p>
+          <Fix show={!te.viewport.present || te.viewport.blocksZoom}>Use &lt;meta name="viewport" content="width=device-width, initial-scale=1"&gt; without user-scalable=no or maximum-scale=1.</Fix>
         </div>
       </div>
 
@@ -1116,12 +1355,13 @@ export default function Report({ data }) {
         <div className="element-block">
           <div className="element-header">
             <strong>Download Size</strong>
-            <Check ok={pe.downloadSizeMB <= 2} />
+            <Check ok={pe.downloadSizeMB <= 2} warn={pe.downloadSizeMB <= 5} />
           </div>
           <p>Total download size: {pe.downloadSizeMB} MB</p>
           <p className="note">
             Keep total page size under ~2 MB for fast loads.
           </p>
+          <Fix show={pe.downloadSizeMB > 2}>Compress and resize images (WebP/AVIF), lazy-load images below the fold and remove unused scripts.</Fix>
         </div>
 
         <div className="element-block">
@@ -1137,6 +1377,7 @@ export default function Report({ data }) {
           <p className="note">
             Server compression reduces transfer size and speeds up response.
           </p>
+          <Fix show={!pe.compression.brotliOrGzip}>Turn on Brotli or Gzip compression on the server or CDN (Cloudflare enables it by default).</Fix>
         </div>
 
         <div className="element-block">
@@ -1146,10 +1387,155 @@ export default function Report({ data }) {
           </div>
           <p>{pe.http2 ? "HTTP/2 enabled." : "HTTP/2 not detected."}</p>
           <p className="note">HTTP/2 improves multiplexing and latency.</p>
+          <Fix show={!pe.http2}>Enable HTTP/2 (or HTTP/3) in your hosting panel or by putting the site behind a CDN such as Cloudflare.</Fix>
         </div>
 
-        {pe.pageSpeedInsights && (
+        {pe.cdn && (
           <div className="element-block">
+            <div className="element-header">
+              <strong>CDN</strong>
+              <Check ok={pe.cdn.present} />
+            </div>
+            <p>{pe.cdn.present ? `Served through a CDN (${pe.cdn.name}).` : "No CDN detected."}</p>
+            <p className="note">A CDN serves your site from locations close to each visitor.</p>
+            <Fix show={!pe.cdn.present}>Serve the site through a CDN such as Cloudflare (free plan available) to cut load times for distant visitors.</Fix>
+          </div>
+        )}
+
+        {pe.ttfb?.ms != null && (
+          <div className="element-block">
+            <div className="element-header">
+              <strong>Server Response Time (TTFB)</strong>
+              <Check ok={pe.ttfb.ms <= 800} warn={pe.ttfb.ms <= 1800} />
+            </div>
+            <p>
+              Average time to first byte: {pe.ttfb.ms} ms
+              {pe.ttfb.samples > 1 ? ` (${pe.ttfb.samples} tests)` : ""}
+              {pe.ttfb.psiMs != null ? ` · Google lab test: ${pe.ttfb.psiMs} ms` : ""}
+            </p>
+            <p className="note">Aim for under 800 ms; faster hosting and caching help most.</p>
+            <Fix show={pe.ttfb.ms > 800}>Enable page caching, upgrade slow hosting, and reduce heavy plugins or database queries.</Fix>
+          </div>
+        )}
+
+        {pe.requests?.count != null && (
+          <div className="element-block">
+            <div className="element-header">
+              <strong>HTTP Requests</strong>
+              <Check ok={pe.requests.count <= 100} warn={pe.requests.count <= 150} />
+            </div>
+            <p>
+              {pe.requests.count} requests · {pe.downloadSizeMB} MB payload
+              {pe.requests.source === "html" ? " (estimated from the page HTML)" : ""}
+            </p>
+            <p className="note">Fewer requests and a lighter payload load faster, especially on mobile.</p>
+            <Fix show={pe.requests.count > 100}>Combine or remove unneeded scripts, styles and fonts, and lazy-load images and embeds.</Fix>
+          </div>
+        )}
+
+        {pe.loadTime?.seconds != null && (
+          <div className="element-block">
+            <div className="element-header">
+              <strong>Load Time</strong>
+              <Check ok={pe.loadTime.seconds <= 3} warn={pe.loadTime.seconds <= 5} />
+            </div>
+            <p>
+              {pe.loadTime.source === "psi" ? "Full page load" : "HTML document load"}: {pe.loadTime.seconds} s
+            </p>
+            <p className="note">Pages that load within about 3 seconds keep more visitors.</p>
+            <Fix show={pe.loadTime.seconds > 3}>Optimize images, defer non-critical JavaScript, enable caching and use a CDN.</Fix>
+          </div>
+        )}
+
+        {pe.domSize?.elements != null && (
+          <div className="element-block">
+            <div className="element-header">
+              <strong>DOM Size</strong>
+              <Check ok={pe.domSize.elements <= 1500} warn={pe.domSize.elements <= 3000} />
+            </div>
+            <p>{pe.domSize.elements.toLocaleString()} elements on the page.</p>
+            <p className="note">Keep under ~1,500 elements; large pages render and respond more slowly.</p>
+            <Fix show={pe.domSize.elements > 1500}>Simplify the page builder layout: remove hidden or duplicate sections and reduce nested containers.</Fix>
+          </div>
+        )}
+
+        {pe.utf8 && (
+          <div className="element-block">
+            <div className="element-header">
+              <strong>Character Encoding</strong>
+              <Check ok={pe.utf8.ok} />
+            </div>
+            <p>
+              {pe.utf8.charset ? `Encoding declared: ${pe.utf8.charset.toUpperCase()}.` : "No character encoding declared."}
+            </p>
+            <p className="note">UTF-8 makes text display correctly in every browser and language.</p>
+            <Fix show={!pe.utf8.ok}>Declare UTF-8 with &lt;meta charset="utf-8"&gt; as the first tag in the page head.</Fix>
+          </div>
+        )}
+
+        {pe.images && pe.images.total > 0 && (() => {
+          const im = pe.images;
+          const list = [
+            ...(im.legacyShare > 0.5 ? [`Most sampled images are served as JPEG/PNG (${im.legacyServedOfSampled}); WebP or AVIF are much smaller`] : []),
+            ...(im.missingSize ? [`${im.missingSize} image(s) have no width/height, which makes the layout jump while loading`] : []),
+            ...(im.notLazy ? [`${im.notLazy} image(s) below the top of the page are not lazy-loaded`] : []),
+            ...(im.heavy ? [`${im.heavy} heavy image(s) over 200 KB: ${im.heavyExamples.map((h) => `${h.url.split("/").pop()} (${h.kb} KB)`).join(", ")}`] : []),
+          ];
+          return (
+            <div className="element-block">
+              <div className="element-header">
+                <strong>Images</strong>
+                <Check ok={!list.length} warn={!im.heavy && im.legacyShare <= 0.5} />
+              </div>
+              <p>{im.total} images on the page.</p>
+              <Issues list={list} />
+              <p className="note">Images are usually the heaviest part of a page.</p>
+              <Fix show={list.length > 0}>Serve images as WebP/AVIF, compress anything over 200 KB, set width and height on every image, and add loading="lazy" to images below the top of the page.{te.platform?.name === "WordPress" ? " In WordPress an image plugin (e.g. ShortPixel, Imagify, EWWW) does all of this." : ""}</Fix>
+            </div>
+          );
+        })()}
+
+        {pe.caching && pe.caching.checked > 0 && (
+          <div className="element-block">
+            <div className="element-header">
+              <strong>Browser Caching</strong>
+              <Check ok={!pe.caching.short} warn={pe.caching.short <= pe.caching.checked / 2} />
+            </div>
+            <p>
+              {pe.caching.short
+                ? `${pe.caching.short} of ${pe.caching.checked} checked files are cached for less than a week.`
+                : `All ${pe.caching.checked} checked files (CSS, JS, images) are cached for at least a week.`}
+            </p>
+            <p className="note">Long caching makes repeat visits load almost instantly.</p>
+            <Fix show={pe.caching.short > 0}>Set Cache-Control: max-age of at least 30 days on CSS, JS and image files (in your caching plugin, server or CDN).</Fix>
+          </div>
+        )}
+
+        {pe.renderBlocking && (
+          <div className="element-block">
+            <div className="element-header">
+              <strong>Render-Blocking Scripts</strong>
+              {/* Skipped scripts (jQuery, consent, A/B) still show a warning, but the score ignores them (graders counts .scripts only). */}
+              <Check ok={pe.renderBlocking.scripts === 0 && !pe.renderBlocking.excluded?.length} warn={pe.renderBlocking.scripts <= 3} />
+            </div>
+            <p>
+              {pe.renderBlocking.scripts
+                ? `${pe.renderBlocking.scripts} script(s) in the page head load without defer or async and delay the first paint.`
+                : pe.renderBlocking.excluded?.length
+                  ? "Only scripts that usually have to load first block rendering in the page head, so this does not lower your score."
+                  : "No scripts in the page head block rendering."}
+              {" "}{pe.renderBlocking.stylesheets} stylesheet file(s).
+            </p>
+            {pe.renderBlocking.excluded?.length > 0 && (
+              <p className="note">Not counted in the score: {pe.renderBlocking.excluded.join(", ")}. Defer them only if your theme and plugins still work afterwards.</p>
+            )}
+            <p className="note">Blocking scripts keep the page blank until they finish downloading.</p>
+            <Fix show={pe.renderBlocking.scripts > 0}>Add defer (or async) to scripts in the head, or move them to the end of the page.</Fix>
+          </div>
+        )}
+
+        {pe.pageSpeedInsights?.mobile?.score != null || pe.pageSpeedInsights?.desktop?.score != null ? (
+          <div className="element-block pdf-new-page">
             <div className="element-header">
               <strong>PageSpeed Insights (PSI & Core Web Vitals)</strong>
             </div>
@@ -1329,6 +1715,15 @@ export default function Report({ data }) {
 
             <p className="note">Data fetched from Google PageSpeed Insights API.</p>
           </div>
+        ) : (
+          // PSI timed out or is switched off: say so instead of showing red zeros.
+          <div className="element-block">
+            <div className="element-header">
+              <strong>PageSpeed Insights (PSI & Core Web Vitals)</strong>
+            </div>
+            <p>Google PageSpeed data was not available for this check.</p>
+            <p className="note">Google's test sometimes times out on busy sites. Run the audit again to include it.</p>
+          </div>
         )}
       </div>
 
@@ -1373,16 +1768,18 @@ export default function Report({ data }) {
         <div className="element-block">
           <div className="element-header">
             <strong>Open Graph Tags</strong>
-            <Check ok={so.openGraph.present} />
+            <Check ok={so.openGraph.present && !so.openGraph.issues?.length} warn={so.openGraph.present} />
           </div>
           <p>
             {so.openGraph.present
               ? "Open Graph tags detected."
               : "No Open Graph tags found."}
           </p>
+          {so.openGraph.present && <Issues list={so.openGraph.issues} />}
           <p className="note">
             Open Graph controls title, description, and image on share.
           </p>
+          <Fix show={!so.openGraph.present || so.openGraph.issues?.length > 0}>Add og:title, og:description and og:image tags so shared links look right.{tip("seo")}</Fix>
         </div>
 
         <div className="element-block">
@@ -1392,7 +1789,49 @@ export default function Report({ data }) {
           </div>
           <p>{so.twitterCards.present ? "Twitter Card present." : "No Twitter Card metadata."}</p>
           <p className="note">Cards improve preview quality on X/Twitter.</p>
+          <Fix show={!so.twitterCards.present}>Add &lt;meta name="twitter:card" content="summary_large_image"&gt; plus a title and description.</Fix>
         </div>
+
+        {so.ogImage && (
+          <div className="element-block">
+            <div className="element-header">
+              <strong>Share Image (og:image)</strong>
+              <Check ok={so.ogImage.ok && so.ogImage.large !== false} warn={so.ogImage.ok} />
+            </div>
+            <p>
+              {so.ogImage.ok
+                ? `A share image is set${so.ogImage.width ? ` (${so.ogImage.width}×${so.ogImage.height} px)` : ""}.`
+                : !so.ogImage.present
+                  ? "No share image (og:image) set."
+                  : so.ogImage.absolute === false
+                    ? "og:image is set but is not a full https:// URL."
+                    : "og:image is set, but the image doesn't load."}
+            </p>
+            {so.ogImage.ok && so.ogImage.width && so.ogImage.large === false && <Issues list={[`The image is ${so.ogImage.width}×${so.ogImage.height} px; 1200×630 shows as a large preview`]} />}
+            <p className="note">Posts with an image get far more clicks on Facebook, LinkedIn and X.</p>
+            <Fix show={!so.ogImage.ok || so.ogImage.large === false}>Set an og:image of 1200×630 px using a full https:// URL.</Fix>
+          </div>
+        )}
+
+        {so.schemaSameAs && (
+          <div className="element-block">
+            <div className="element-header">
+              <strong>Profiles in Structured Data (sameAs)</strong>
+              <Check ok={so.schemaSameAs.present && !so.schemaSameAs.pageOnly?.length && !so.schemaSameAs.schemaOnly?.length} warn={so.schemaSameAs.present} />
+            </div>
+            <p>
+              {so.schemaSameAs.present
+                ? `${so.schemaSameAs.links.length} social profile(s) listed in Schema.org sameAs.`
+                : "Social profiles are not listed in Schema.org sameAs."}
+            </p>
+            {so.schemaSameAs.present && <Issues list={[
+              ...(so.schemaSameAs.pageOnly?.length ? [`Linked on the page but missing from sameAs: ${so.schemaSameAs.pageOnly.join(", ")}`] : []),
+              ...(so.schemaSameAs.schemaOnly?.length ? [`In sameAs but not linked on the page: ${so.schemaSameAs.schemaOnly.join(", ")}`] : []),
+            ]} />}
+            <p className="note">sameAs tells Google which social profiles belong to your business.</p>
+            <Fix show={!so.schemaSameAs.present || so.schemaSameAs.pageOnly?.length > 0 || so.schemaSameAs.schemaOnly?.length > 0}>Keep the same profiles in both places: list every social profile URL in the sameAs property of your Organization or LocalBusiness schema.</Fix>
+          </div>
+        )}
 
         <div className="element-block">
           <div className="element-header">
@@ -1407,17 +1846,22 @@ export default function Report({ data }) {
               }
             />
           </div>
-          <p>
-            Facebook: {so.links.facebook || "—"}
-            <br />
-            Instagram: {so.links.instagram || "—"}
-            <br />
-            LinkedIn: {so.links.linkedin || "—"}
-            <br />
-            YouTube: {so.links.youtube || "—"}
-            <br />
-            Twitter (X): {so.links.twitter || "—"} {/* ✅ new line */}
-          </p>
+          <div className="social-list">
+            {SOCIALS.filter((n) => n.always || so.links[n.key]).map((n) => {
+              const url = so.links[n.key];
+              return (
+                <div key={n.key} className={`social-item${url ? "" : " missing"}`}>
+                  <SocialIcon name={n.key} muted={!url} />
+                  <span className="social-name">{n.name}</span>
+                  {url ? (
+                    <a href={url} target="_blank" rel="noopener noreferrer">{handleOf(url)}</a>
+                  ) : (
+                    <span className="social-none">Not linked</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
 
           <p className="note">
             Visible profile links help connect brand signals.

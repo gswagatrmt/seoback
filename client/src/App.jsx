@@ -1,136 +1,163 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Report from "./Report.jsx";
-const API_BASE = "https://seoback-g4ci.onrender.com"; // Your API Base URL
 
-export default function App() {
-  const [url, setUrl] = useState("");  // For storing website URL entered by user
-  const [email, setEmail] = useState("");  // For storing email
-  const [loading, setLoading] = useState(false);  // Loading indicator
-  const [data, setData] = useState(null);  // Store audit data
-  const [err, setErr] = useState("");  // Store error messages
-  const [progress, setProgress] = useState(0);  // Track progress for the progress bar
+// Rebuilt from the deployed bundle (rankmetop.net/wp-content/uploads/seo-widget/seo-audit.js) on 2026-12-11.
+// Dev uses the local API through the Vite proxy; a build uses the Render backend.
+const API_BASE = import.meta.env.DEV ? "" : "https://seoback-g4ci.onrender.com";
 
-
-async function runAudit(e) {
-  e.preventDefault();
-
-  setErr("");
-  setData(null);
-  setLoading(true);
-  setProgress(0);
-
-  // Simulated slow smooth progress until response arrives
-  let interval = setInterval(() => {
-    setProgress(prev => {
-      if (prev >= 98) return prev;       // Stop at 98%
-      return prev + Math.random() * 2;   // Increase slowly & randomly
-    });
-  }, 800); // Slow ticking every 0.8s
-
-  try {
-    const r = await fetch(`${API_BASE}/api/audit`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, email })
-    });
-
-    const j = await r.json();
-
-    if (!r.ok || !j.ok) throw new Error(j.error || "Audit failed");
-
-    // API finished → push to 100%
-    clearInterval(interval);
-    setProgress(100);
-
-    setTimeout(() => {
-      setData(j.result);
-      setLoading(false);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }, 300);
-
-  } catch (ex) {
-    clearInterval(interval);
-    setErr(ex.message);
-    setLoading(false);
-    setProgress(0);
+function showFormError(msg) {
+  const box = document.getElementById("errorMsg"); // lives in the WordPress form, outside React
+  if (box) {
+    box.textContent = msg;
+    box.style.display = msg ? "block" : "none";
   }
 }
 
+export default function App() {
+  const [loading, setLoading] = useState(false);
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [progress, setProgress] = useState(0);
+  const running = useRef(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
 
+  // The WordPress form (#firstForm) calls window.ReactApp.runAudit(domain) on submit.
+  // showReport is used by the server's PDF renderer (audit/pdf.js) to display a finished result.
+  useEffect(() => {
+    window.ReactApp = { runAudit, showReport };
+  }, []);
+
+  function showReport(result) {
+    setErr("");
+    setData(result);
+    setLoading(false);
+    setProgress(100);
+  }
+
+  async function downloadPdf() {
+    setPdfBusy(true);
+    try {
+      const r = await fetch(`${API_BASE}/api/audit/pdf`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ payload: data }),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "PDF failed");
+      const host = new URL(data.meta.url).hostname.replace(/^www\./, "");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = `seo-audit-${host}-${new Date().toISOString().slice(0, 10)}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } catch (ex) {
+      setErr(`Could not create the PDF: ${ex.message}`);
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
+  async function runAudit(url) {
+    console.log("[App] runAudit called. Lock status:", { local: running.current, global: window.globalAuditRunning });
+    if (running.current || window.globalAuditRunning) {
+      console.warn("[App] Audit blocked by lock.");
+      return;
+    }
+    running.current = window.globalAuditRunning = true;
+    setErr("");
+    setData(null);
+    setLoading(true);
+    setProgress(0);
+
+    if (!/^(?!:\/\/)([a-zA-Z0-9-_]+\.)+[a-zA-Z]{2,}$/.test(url)) {
+      showFormError("Please enter a valid website URL.");
+      setLoading(false);
+      running.current = window.globalAuditRunning = false;
+      return;
+    }
+    showFormError("");
+
+    // Fake progress: fast to 50, slower to 80, crawl to 95, then 100 when the API answers.
+    const timer = setInterval(() => {
+      setProgress((p) => {
+        if (p >= 95) return 95;
+        const step = p < 50 ? Math.random() * 0.4 + 0.1 : p < 80 ? Math.random() * 0.2 + 0.05 : Math.random() * 0.05 + 0.01;
+        return Math.min(p + step, 95);
+      });
+    }, 500);
+
+    try {
+      const r = await fetch(`${API_BASE}/api/audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.error || "Audit failed");
+      clearInterval(timer);
+      setProgress(100);
+      const bg = document.querySelector(".elementor-element-b35b410"); // Elementor section behind the tool
+      if (bg) bg.style.backgroundImage = "none";
+      if (typeof window.adjustAuditBackground === "function") window.adjustAuditBackground();
+      setData(j.result);
+      setLoading(false);
+    } catch (ex) {
+      clearInterval(timer);
+      setErr(ex.message || "Something went wrong.");
+      setLoading(false);
+      setProgress(0);
+    } finally {
+      running.current = window.globalAuditRunning = false;
+    }
+  }
 
   return (
-    <>
-      <div className="header">
-        <div className="wrap">
-          <img src="/logo.png" alt="RankMeTop Logo" />
-          <h1>RankMeTop SEO Audit Tool</h1>
+    <div className="container">
+      {loading && (
+        <div className="loading-container" style={{ marginTop: "6px" }}>
+          <span>{Math.round(progress)}% Complete</span>
+          <div
+            className="rmt-progress-bar rmt-progress-bar-striped rmt-progress-bar-animated"
+            role="progressbar"
+            aria-valuenow={progress}
+            aria-valuemin="0"
+            aria-valuemax="100"
+            style={{
+              width: `${progress}%`,
+              backgroundColor: "#1B84FF",
+              height: "30px",
+              lineHeight: "28px",
+              fontSize: "15px",
+              fontWeight: "bold",
+              letterSpacing: "2px",
+              borderRadius: "4px",
+            }}
+          />
         </div>
-      </div>
+      )}
 
-      <div className="container">
-        <div className="card card--accent">
-          <form onSubmit={runAudit} className="grid" style={{ gridTemplateColumns: "1fr 2" }}>
-            <div>
-              <label htmlFor="audit-url">URL</label>
-              <input
-                id="audit-url"
-                className="input mono"
-                placeholder="https://example.com"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                required
-              />
-            </div>
-
-            <div style={{ alignSelf: "end", display: "flex", gap: 8 }}>
-              <button type="submit" className="btn" aria-label="Run Audit" disabled={loading}>
-                {loading ? "Auditing…" : "Run Audit"}
-              </button>
-            </div>
-          </form>
-
-          {err && <div style={{ color: "#DC2626", marginTop: 8 }}>{err}</div>}
+      {err && (
+        <div
+          className="alert alert-danger"
+          style={{ marginTop: "20px", padding: "15px", backgroundColor: "#f8d7da", color: "#721c24", border: "1px solid #f5c6cb", borderRadius: "4px" }}
+        >
+          <strong>Error:</strong> {err}
         </div>
+      )}
 
-     
-     {/* Progress Bar */}
-        {/* {loading && (
-          <div className="loading-container" style={{ marginTop: "20px" }}>
-            <div className="loading-bar" style={{ width: `${progress}%` }}></div>
-            <div className="loading-text">{Math.round(progress)}% Complete</div>
+      <div className="fullWidth" style={{ width: "100%" }}>
+        {data && !loading && progress === 100 && (
+          <div className="fade-in-up">
+            {!window.__RMT_PDF__ && (
+              <div style={{ display: "flex", justifyContent: "flex-end", margin: "8px 0" }}>
+                <button type="button" className="btn" onClick={downloadPdf} disabled={pdfBusy}>
+                  {pdfBusy ? "Preparing PDF…" : "Download PDF"}
+                </button>
+              </div>
+            )}
+            <Report data={data} />
           </div>
-        )} */}
-
-               {/* Modern Progress Bar */}
-{loading && (
-  <div className="loading-container" style={{ marginTop: "20px" }}>
-     <span>{Math.round(progress)}% Complete</span>
-     <div
-      className="progress-bar progress-bar-striped progress-bar-animated"
-      role="progressbar"
-      aria-valuenow={progress} // Set the value dynamically from state
-      aria-valuemin="0"
-      aria-valuemax="100"
-      style={{
-        width: `${progress}%`,
-        backgroundColor: '#1B84FF', // Blue color as per your CSS
-        height: '30px',              // Height of the progress bar
-        lineHeight: '28px',          // Line height for text centering
-        fontSize: '15px',            // Font size for the progress text
-        fontWeight: 'bold',          // Font weight for the text
-        letterSpacing: '2px',        // Letter spacing for the text
-        borderRadius: '4px',         // Border radius for smooth edges
-      }}
-    >
-    </div>
-  </div>
-)}
-
-        {/* Render the audit results */}
-        {data && !loading && progress === 100 && <Report data={data} />}  {/* Show results after progress reaches 100% */}
-
-        <div className="footer">&copy;2025 RankMeTop. All rights reserved.</div>
+        )}
       </div>
-    </>
+    </div>
   );
 }

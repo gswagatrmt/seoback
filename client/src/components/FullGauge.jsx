@@ -18,6 +18,10 @@ const ringColor =
   v >= 30 ? "#DC2626" :  // Red
   "#B91C1C";             // Dark Red
 
+  // Darker shade of the ring colour so the number stays readable (also on paper).
+  const textColor =
+    v >= 90 ? "#15803D" : v >= 80 ? "#16A34A" : v >= 65 ? "#B45309" : v >= 50 ? "#C2410C" : "#B91C1C";
+
 
   const center = size / 2;
 
@@ -65,8 +69,8 @@ const ringColor =
           textAnchor="middle"
           dominantBaseline="middle"
           fontSize={size * 0.3}
-          fontWeight="600"
-          fill="#95a4c4ff"
+          fontWeight="700"
+          fill={textColor}
         >
           {score}
         </text>
